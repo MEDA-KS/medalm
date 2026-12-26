@@ -32,7 +32,6 @@ A transformer-based language brain project, trained on dialog data (DailyDialog)
 - Python (pip) — `requirements.txt`
 
 ### Structure
-- -p/
 - .ai/
   - README.md
   - rules/
@@ -50,35 +49,40 @@ A transformer-based language brain project, trained on dialog data (DailyDialog)
   - __init__.py
   - __main__.py
 - configs/
+  - loop.json
+  - news.json
   - pipeline.json
 - data/
   - alice.txt
   - alpaca_train.txt
   - alpaca_train.txt.ids.json
   - alpaca_train.txt.ids.npy
-  - brain_alice.npz
-  - brain_deep.npz
-  - brain_demofolder.npz
-  - brain_demo_corpus.npz
-  - … +41 more
+  - archive/
+  - brain_wiki.npz
+  - demo_corpus/
+  - dialog_v2.txt
+  - … +25 more
 - docs/
   - brain-training-guide.pdf
+- scripts/
+  - README.md
+  - _build_alpaca.py
+  - _build_dialog_v2.py
+  - _prep_wiki_facts.py
+  - _probe_dialog.py
 - tests/
   - test_brain.py
   - test_language_brain.py
+  - test_loop.py
   - test_memory_brain.py
+  - test_news.py
   - test_pipeline.py
   - test_self_play.py
   - test_tokenizer_bpe.py
-  - test_transformer_brain.py
-- _build_alpaca.py
-- _build_dialog_v2.py
-- _prep_wiki_facts.py
-- _probe_dialog.py
-- _probe_out.txt
+  - … +1 more
 - .gitignore
 - AGENTS.md
-- extrapolated
+- LICENSE
 - README.md
 - requirements.txt
 

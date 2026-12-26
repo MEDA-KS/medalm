@@ -63,7 +63,9 @@ Practical notes:
 ```bash
 python -m brain --help                 # the whole interface
 python -m brain train <corpus.txt>     # build BPE + train a GPT brain
-python -m brain chat data/gpt_v2_try.pt # talk to a trained brain
+python -m brain chat                   # simplest: auto-picks your newest brain
+python -m brain chat data/gpt_v2_try.pt  # or name a specific one
+chat.bat                               # Windows: double-click to chat
 python -m brain demo                   # watch LanguageBrain learn a book
 python -m brain selfplay A.pt B.pt     # two brains talk -> harvest training data
 python -m brain chat B.pt --memory M.pt  # main brain asks memory when unsure

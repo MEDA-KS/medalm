@@ -128,8 +128,8 @@ PAGE = r"""<!doctype html>
   <div class="panel">
     <div id="log">
       <div class="empty"><div class="big">&#129504;</div>
-        A GPT-2 trained on this computer — it answers in its own words.<br>
-        No internet, no cloud: checkpoints and memory are files in this project.
+        A language brain trained on this computer — it writes every reply itself.<br>
+        No internet, no cloud: the model and its memory are just files in this project.
         <div class="starter">
           <button onclick="ask('What can you do?')">&#128075; What can you do?</button>
           <button onclick="ask('Tell me a short story about a robot')">&#128172; Tell me a story</button>

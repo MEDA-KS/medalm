@@ -42,31 +42,41 @@ def chat(model, tok, ckpt, memory=None, conf=0.45, mem_sim=0.5, qa=True):
     if memory is not None:
         print(f"memory brain: {len(memory)} facts | consulted when confidence "
               f"< {conf}")
-    print("commands: len <n> | temp <0..1> | topk <k> | mem <query> "
-          "| new (reset context) | q")
+    print("Type a message and the brain answers. /help lists the commands.")
     length, temp, topk = 120, 0.8, 0
     ctx = []  # (role, text) turns — the running conversation the model sees
     while True:
         try:
-            line = input("you> ").strip()
+            line = input("You: ").strip()
         except (EOFError, KeyboardInterrupt):
             print()
             break
         if not line:
             continue
-        if line.lower() in ("q", "quit", "exit"):
+        cmd = line.lower()
+        if cmd in ("q", "quit", "exit", "/quit"):
             break
-        if line.lower() in ("new", "reset"):
+        if cmd in ("new", "reset", "/new"):
             ctx = []
-            print("context reset"); continue
-        if line.startswith("len "):
-            length = max(1, int(line.split()[1])); print(f"length = {length}"); continue
-        if line.startswith("temp "):
-            temp = max(0.05, float(line.split()[1])); print(f"temp = {temp}"); continue
-        if line.startswith("topk "):
-            topk = int(line.split()[1]); print(f"topk = {topk}"); continue
-        if memory is not None and line.startswith("mem "):
-            hits = memory.recall(line[4:], k=3)
+            print("[context reset — the brain forgets this conversation]")
+            continue
+        if cmd in ("help", "/help", "?"):
+            print("Just type a message and the brain answers.\n"
+                  "  /len <n>     how many words it generates (default 120)\n"
+                  "  /temp <0..1> how creative (0 = strict, 1 = wild; default 0.8)\n"
+                  "  /topk <k>    only pick from the k best words each step\n"
+                  "  /mem <text>  ask the memory brain directly\n"
+                  "  /new         start a fresh conversation\n"
+                  "  /quit        leave")
+            continue
+        if cmd.startswith(("len ", "/len ")):
+            length = max(1, int(cmd.split()[1])); print(f"[length = {length}]"); continue
+        if cmd.startswith(("temp ", "/temp ")):
+            temp = max(0.05, float(cmd.split()[1])); print(f"[temp = {temp}]"); continue
+        if cmd.startswith(("topk ", "/topk ")):
+            topk = int(cmd.split()[1]); print(f"[topk = {topk}]"); continue
+        if memory is not None and cmd.startswith(("mem ", "/mem ")):
+            hits = memory.recall(cmd.split(" ", 1)[1], k=3)
             if not hits:
                 print("[memory] nothing stored yet.")
             else:
@@ -90,12 +100,12 @@ def chat(model, tok, ckpt, memory=None, conf=0.45, mem_sim=0.5, qa=True):
             while len(tok.encode("".join(f"{r}: {t}\n" for r, t in ctx))) \
                     > model.cfg.block_size - 128:
                 ctx.pop(0); ctx.pop(0)
-            print("llm>", ans)
+            print("Brain:", ans)
         else:
             seed = tok.encode(line)
             ids = model.generate(seed, length, temperature=temp,
                                  top_k=topk or None)
-            print("llm>", tok.decode(ids))
+            print("Brain:", tok.decode(ids))
 
         # "when you don't know, ask the memory": only when the reply was
         # LOW-CONFIDENCE (flat distribution over tokens) do we consult it.
@@ -112,9 +122,18 @@ def chat(model, tok, ckpt, memory=None, conf=0.45, mem_sim=0.5, qa=True):
                           "this is new to both of us.")
 
 
+def _pick_checkpoint():
+    """Newest trained brain in data/, so you can just run `chat`."""
+    import glob
+    import os
+    pts = sorted(glob.glob("data/*.pt"), key=os.path.getmtime, reverse=True)
+    return pts[0] if pts else "data/gpt_model.pt"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="brain chat", description="Talk to a brain.")
-    ap.add_argument("checkpoint", nargs="?", default="data/gpt_model.pt")
+    ap.add_argument("checkpoint", nargs="?", default=_pick_checkpoint(),
+                    help="the trained brain (.pt); defaults to your newest one")
     ap.add_argument("--memory", default="",
                     help="memory brain to consult on low-confidence replies")
     ap.add_argument("--conf", type=float, default=0.45,
@@ -125,6 +144,15 @@ def main(argv=None):
                     help="old behaviour: continue your line as free text "
                          "instead of a Q:/A: conversation")
     args = ap.parse_args(argv)
+
+    import os
+    if not os.path.exists(args.checkpoint):
+        print(f"no brain found at {args.checkpoint}.\n"
+              "train one first:\n"
+              "  python -m brain pipeline run --config configs/pipeline.json\n"
+              "or point me at one you have:\n"
+              "  python -m brain chat data/<your-file>.pt", file=sys.stderr)
+        return 1
 
     model, tok, ckpt = load_checkpoint(args.checkpoint)
     print(f"Loaded {args.checkpoint}")

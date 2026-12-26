@@ -12,7 +12,12 @@ produced it, and whether it can be regenerated.
 | `gpt_v2_try.pt` | copy being served on :8765 | `copy gpt_v2.pt gpt_v2_try.pt` | yes (snapshot) |
 | `gpt_v2_ft.pt` | finetuned assistant checkpoint (stage 2 output) | `pipeline finetune` | no — the end product |
 | `gpt_v2_tok.json` | BPE tokenizer (8k vocab) used by all v2 checkpoints | trained during stage 1 | no — every checkpoint embeds it |
-| `dialog_v2.txt` | dialogue pretrain corpus (DailyDialog + Cornell + Empathetic) | `scripts/_build_dialog_v2.py` from `downloads/` | yes — rebuild from the zips |
+| `dialog_v2.txt` | dialogue pretrain corpus (DailyDialog + Cornell + Empathetic), **committed to the repo** so a fresh clone can run the default pipeline | `scripts/_build_dialog_v2.py` from `downloads/` | rebuild possible from the zips (not committed) |
+
+> **License note — `dialog_v2.txt`** is built from third-party dialogue datasets:
+> DailyDialog, the Cornell Movie-Dialogs Corpus and EmpatheticDialogues (see the
+> header of `scripts/_build_dialog_v2.py`). Each has its own usage terms —
+> respect those of the original datasets if you redistribute or retrain on it.
 | `alpaca_train.txt` | Q:/A: instruction corpus (8k Alpaca examples) | `scripts/_build_alpaca.py` from `downloads/alpaca_data.json` | yes — rebuild from the json |
 | `<corpus>.ids.npy` / `.ids.json` | cached BPE encoding of a corpus (fast retrains) | `train_gpt.py` on first use | yes — auto-rebuilt |
 

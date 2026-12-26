@@ -11,7 +11,7 @@ venv/
 # generated corpora & token caches (rebuild with brain/train fetch + build scripts)
 data/downloads/
 data/archive/
-data/dialog_v2.txt
+# finetune_corpus.txt is a local merge of alpaca + experience — rebuilt by the pipeline itself
 data/finetune_corpus.txt
 data/*.ids.npy
 data/*.ids.json

@@ -14,6 +14,20 @@ simplest to a real GPT-2, all runnable on a laptop. The code is organised as
 | Scripts | `scripts/` | one-off corpus builders: `_build_alpaca.py`, `_build_dialog_v2.py`, `_prep_wiki_facts.py`, `_probe_dialog.py` (see `scripts/README.md`) |
 | Tests | `tests/` | `test_brain.py`, `test_language_brain.py`, `test_transformer_brain.py`, `test_memory_brain.py`, `test_pipeline.py`, `test_self_play.py`, `test_news.py` |
 
+## Train it from a fresh clone
+
+```bash
+git clone https://github.com/MEDA-KS/medalm.git && cd medalm
+pip install -r requirements.txt
+python -m brain pipeline run --config configs/pipeline.json   # pretrain → finetune (a few hours on CPU)
+python -m brain pipeline serve --checkpoint data/gpt_v2_ft.pt --port 8765   # chat with the result
+```
+
+The dialogue corpus ships in the repo (see `data/README.md` for provenance),
+so no downloads are needed: the pipeline encodes it, pretrains a GPT-2
+(~45M params), then fine-tunes it on instruction data — all on CPU. Bigger
+corpora or a GPU only change the numbers in `configs/pipeline.json`.
+
 ## Run — one command
 
 ```bash

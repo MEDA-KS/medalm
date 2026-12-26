@@ -1,0 +1,26 @@
+{
+  "fact": [
+    {"q": "What is the capital of France?", "keywords": ["paris"]},
+    {"q": "What is the capital of Germany?", "keywords": ["berlin"]},
+    {"q": "Who was Clint Eastwood?", "keywords": ["actor", "filmmaker"]},
+    {"q": "What was Clint Eastwood nicknamed at birth?", "keywords": ["samson"]},
+    {"q": "Where was Clint Eastwood mayor?", "keywords": ["carmel-by-the-sea"]},
+    {"q": "What year was Clint Eastwood born?", "keywords": ["1930"]},
+    {"q": "What is the name of Clint Eastwood's production company?", "keywords": ["malpaso"]},
+    {"q": "Which 2009 film about rugby did Clint Eastwood direct?", "keywords": ["invictus"]}
+  ],
+  "code": [
+    {"q": "Write a Python function named solve that returns the sum of a list of numbers.",
+     "tests": ["assert solve([1, 2, 3]) == 6", "assert solve([]) == 0", "assert solve([-1, 5, -2]) == 2"]},
+    {"q": "Write a Python function named solve that returns the largest number in a list.",
+     "tests": ["assert solve([3, 1, 4, 2]) == 4", "assert solve([-1, -5]) == -1"]},
+    {"q": "Write a Python function named solve that returns True if a number is even and False otherwise.",
+     "tests": ["assert solve(4) is True", "assert solve(7) is False"]},
+    {"q": "Write a Python function named solve that returns a list with the elements reversed.",
+     "tests": ["assert solve([1, 2, 3]) == [3, 2, 1]", "assert solve([]) == []"]},
+    {"q": "Write a Python function named solve that returns the length of a string.",
+     "tests": ["assert solve('hello') == 5", "assert solve('') == 0"]},
+    {"q": "Write a Python function named solve that returns how many times the letter a appears in a string.",
+     "tests": ["assert solve('banana') == 3", "assert solve('xyz') == 0"]}
+  ]
+}

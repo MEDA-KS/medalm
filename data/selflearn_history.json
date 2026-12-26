@@ -1,0 +1,18 @@
+[
+ {
+  "ts": "2026-12-26 17:54:58",
+  "ckpt": "data/gpt_v2_try.pt",
+  "dry": true,
+  "fact": {
+   "n": 1,
+   "pass": 1,
+   "model": 0,
+   "memory": 1
+  },
+  "code": {
+   "n": 1,
+   "pass": 0
+  },
+  "appended": 0
+ }
+]

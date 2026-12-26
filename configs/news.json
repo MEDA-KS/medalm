@@ -1,0 +1,14 @@
+{
+  "topics": [
+    "artificial intelligence",
+    "space exploration",
+    "climate change",
+    "global economy",
+    "health research"
+  ],
+  "max_per_topic": 25,
+  "min_sources": 2,
+  "max_harvest": 10,
+  "language": "en",
+  "timeout_s": 20
+}

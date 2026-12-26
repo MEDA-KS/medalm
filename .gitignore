@@ -1,0 +1,22 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.DS_Store
+
+# app-internal (trash, screenshots)
+.devassistant/
+
+# generated corpora & token caches (rebuild with brain/train fetch + build scripts)
+data/downloads/
+data/archive/
+data/dialog_v2.txt
+data/finetune_corpus.txt
+data/*.ids.npy
+data/*.ids.json
+
+# trained models & artifacts — regenerable via `python -m brain pipeline`
+data/*.pt
+data/*.npz
+data/*.npy

@@ -1,0 +1,22 @@
+{
+  "enabled": true,
+  "model": {
+    "ckpt": "data/gpt_v2_ft.pt",
+    "memory": "data/memory_wiki.pt",
+    "curriculum": "data/selflearn_curriculum.json"
+  },
+  "max_cycles": 100,
+  "allow_strikes": 3,
+  "plateau_after": 5,
+  "retrain": {
+    "config": "configs/pipeline.json",
+    "stage": "finetune"
+  },
+  "news": {
+    "enabled": true,
+    "config": "configs/news.json",
+    "max_harvest": 5
+  },
+  "state_file": "data/loop_state.json",
+  "log_file": "data/loop_log.json"
+}

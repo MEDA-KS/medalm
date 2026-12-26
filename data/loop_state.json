@@ -1,0 +1,9 @@
+{
+ "enabled": true,
+ "cycles_done": 0,
+ "strikes": 0,
+ "plateau": 0,
+ "last_decision": null,
+ "last_ts": null,
+ "halt_reason": null
+}

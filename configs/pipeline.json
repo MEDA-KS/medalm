@@ -1,0 +1,38 @@
+{
+  "pretrain": {
+    "data": "data/dialog_v2.txt",
+    "out": "data/gpt_v2.pt",
+    "tok": "data/gpt_v2_tok.json",
+    "vocab-size": 8192,
+    "n-layer": 8,
+    "n-head": 8,
+    "n-embd": 600,
+    "block-size": 512,
+    "batch-size": 16,
+    "max-iters": 6000,
+    "eval-interval": 500,
+    "ckpt-every": 500,
+    "log-interval": 50,
+    "lr": 0.0003,
+    "seed": 1337
+  },
+  "finetune": {
+    "data": "data/alpaca_train.txt",
+    "experience": "data/experience.txt",
+    "out": "data/gpt_v2_ft.pt",
+    "tok": "data/gpt_v2_tok.json",
+    "warm_start_from": "data/gpt_v2.pt",
+    "vocab-size": 8192,
+    "n-layer": 8,
+    "n-head": 8,
+    "n-embd": 600,
+    "block-size": 512,
+    "batch-size": 16,
+    "steps": 500,
+    "eval-interval": 250,
+    "ckpt-every": 250,
+    "log-interval": 25,
+    "lr": 0.0003,
+    "seed": 7
+  }
+}

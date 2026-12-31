@@ -8,8 +8,8 @@ simplest to a real GPT-2, all runnable on a laptop. The code is organised as
 
 | Layer | Folder | What lives there |
 |-------|--------|------------------|
-| **M — Model** | `brain/model/` | the brains: `brain.py` (MLP), `brain_lm.py` (LanguageBrain, numpy), `brain_transformer.py` (TransformerBrain, numpy), `gpt_model.py` (real GPT-2, PyTorch), `tokenizer_bpe.py` (byte-level BPE) |
-| **V — View** | `brain/view/` | how you talk to a brain: `chat_gpt.py`, `chat_brain.py`, `lm_demo.py`, `main.py` (XOR) |
+| **M — Model** | `brain/model/` | the brains: `brain.py` (MLP), `brain_lm.py` (LanguageBrain, numpy), `brain_transformer.py` (TransformerBrain, numpy), `gpt_model.py` (real GPT-2, PyTorch), `tokenizer_bpe.py` (byte-level BPE), `rag.py` (retrieval-augmented generation) |
+| **V — View** | `brain/view/` | how you talk to a brain: `chat_gpt.py`, `chat_brain.py`, `lm_demo.py`, `main.py` (XOR), `rag_chat.py` (grounded Q&A over your documents) |
 | **C — Controller** | `brain/train/` | build + train + data + the learning loop: `train_gpt.py`, `pipeline.py` (pretrain→finetune), `selflearn.py` (generate→verify→harvest), `loop.py` (gated retrain controller), `news.py` (external source), `train_memory.py`, `self_play.py` |
 | Scripts | `scripts/` | one-off corpus builders: `_build_alpaca.py`, `_build_dialog_v2.py`, `_prep_wiki_facts.py`, `_probe_dialog.py` (see `scripts/README.md`) |
 | Tests | `tests/` | `test_brain.py`, `test_language_brain.py`, `test_transformer_brain.py`, `test_memory_brain.py`, `test_pipeline.py`, `test_self_play.py`, `test_news.py` |
@@ -73,6 +73,7 @@ python -m brain memory build|learn|recall|train|dump|info   # the memory brain
 python -m brain selflearn step         # generate → verify → harvest experience
 python -m brain loop run|status|halt   # the gated retrain controller
 python -m brain news fetch|harvest|memory  # external source: verified news
+python -m brain rag index|ask|chat        # retrieval-augmented generation
 ```
 
 `train` saves the lowest-validation-loss checkpoint (not the final one), so
@@ -807,6 +808,52 @@ After any change, compare against baseline:
 
 If val loss drops and conversation quality improves, keep the change. If not, revert
 the config and try a different lever.
+
+### Step 9 — RAG: ground answers in your own documents
+
+Retrieval-augmented generation (RAG) answers questions from *your* documents
+instead of from the model's memory alone. It splits your text into overlapping
+chunks, builds a search index over them, and — for each question — retrieves
+the most relevant passages and feeds them to the brain as context before it
+answers. This is how you give a small model *specific, up-to-date knowledge*
+(company docs, notes, a book) without retraining it.
+
+```bash
+# 1. Index your documents (BM25 lexical search by default; no extra deps)
+python -m brain rag index docs/*.txt --out data/rag_index.pt --tok data/gpt_v2_tok.json
+
+# 2. Ask one question, grounded in the index
+python -m brain rag ask "what is attention?" --index data/rag_index.pt --brain data/gpt_v2_ft.pt --sources
+
+# 3. Or chat interactively (prints the retrieved passages under each answer)
+python -m brain rag chat --index data/rag_index.pt --brain data/gpt_v2_ft.pt
+```
+
+- **`index`** chunks each file into `--chunk`-token windows (default 256) with
+  `--overlap` (default 32) so a fact split across a boundary isn't lost, then
+  saves the index with torch. `--embed` also builds a *semantic* vector index
+  (a SentenceTransformer model, e.g. `all-MiniLM-L6-v2`; needs
+  `pip install sentence-transformers`) — useful when the question and the
+  document use different words for the same thing.
+- **`ask` / `chat`** retrieve the top-`k` passages, stuff them into a
+  `Context:` prompt, and let the brain generate the answer. `--sources` (or
+  `/sources` in chat) prints the retrieved chunks with their scores, so you can
+  see exactly what the answer is grounded in.
+
+**The honest boundary — retrieval works, generation is model-gated.** The
+retriever reliably finds the right passage (BM25 word-overlap, the same
+approach that made the memory brain's recall trustworthy). But the *answer*
+is only as good as the model reading the context: the ~45M checkpoint was
+never trained to extract an answer from a passage, so it often produces fluent
+nonsense from the `Context:` prompt. RAG grounds the answer — it does not make
+a weak model reason. Two honest ways to use it today:
+
+- **Treat the sources as the answer.** `ask --sources` returns the top passage
+  *verbatim*; for a weak model, that grounded quote is more trustworthy than
+  its paraphrase.
+- **Wait for a stronger checkpoint.** The same RAG code, pointed at a
+  larger instruction-following model (Step 2 + Step 5), is what turns it from
+  "finds the right page" into "reads the page and answers".
 
 ### Example progression (CPU laptop)
 

@@ -33,6 +33,17 @@ def parse_args(argv=None):
     p.add_argument("--n-head", type=int, default=8)
     p.add_argument("--n-embd", type=int, default=256)
     p.add_argument("--block-size", type=int, default=256)
+    # modern upgrades (all default off, so an old command trains the old model)
+    p.add_argument("--rope", action="store_true",
+                   help="rotary position embeddings instead of a learned table")
+    p.add_argument("--n-kv-heads", type=int, default=0,
+                   help="grouped-query attention: K/V heads (0 = same as --n-head)")
+    p.add_argument("--moe", action="store_true",
+                   help="mixture-of-experts MLPs instead of one dense MLP")
+    p.add_argument("--n-expert", type=int, default=8,
+                   help="number of experts when --moe")
+    p.add_argument("--n-expert-used", type=int, default=2,
+                   help="top-k experts per token when --moe")
     p.add_argument("--batch-size", type=int, default=16)
     p.add_argument("--max-iters", type=int, default=8000)
     p.add_argument("--lr", type=float, default=3e-4)
@@ -126,7 +137,11 @@ def main(argv=None):
 
     cfg = GPTConfig(vocab_size=vocab, block_size=args.block_size,
                     n_layer=args.n_layer, n_head=args.n_head,
-                    n_embd=args.n_embd)
+                    n_embd=args.n_embd,
+                    rope=args.rope,
+                    n_kv_heads=args.n_kv_heads if args.n_kv_heads else args.n_head,
+                    moe=args.moe, n_expert=args.n_expert,
+                    n_expert_used=args.n_expert_used)
     model = GPT(cfg).to(device)
     print(f"model params: {model.num_params():,}  device: {device}")
 

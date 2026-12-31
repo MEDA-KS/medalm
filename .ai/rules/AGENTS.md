@@ -82,6 +82,7 @@ A transformer-based language brain project, trained on dialog data (DailyDialog)
   - … +1 more
 - .gitignore
 - AGENTS.md
+- chat.bat
 - LICENSE
 - README.md
 - requirements.txt
@@ -92,5 +93,5 @@ A transformer-based language brain project, trained on dialog data (DailyDialog)
 - [ ] Laptop scale-up: ~45M-param GPT-2 (10L/640E/512ctx/8k vocab) trained on merged dialogue corpus dialog_v2.txt (DailyDialog + Cornell + Empathetic), overnight CPU run, id-cache to skip re-encode
 - [ ] Self-learning loop v1 (generate→verify→harvest→retrain) built + tested; first real selflearn step on data/gpt_v2_ft.pt after tonight's finetune, then schedule nightly runs and watch the eval history trend
 
-_Updated 2026-12-26_
+_Updated 2026-12-31_
 <!-- /dev-assistant:auto -->

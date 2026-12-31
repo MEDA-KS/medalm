@@ -132,6 +132,149 @@ Production behaviours, all from `train_gpt.py`:
 - **GPU-ready**: `torch.cuda.is_available()` decides; same command trains on
   a rented GPU, only the config numbers (layers/heads/width/iters) change.
 
+## Does training delete my old model?
+
+No — and it doesn't "extend" it in place either. What happens depends on the
+stage and on the `out` path in `configs/pipeline.json`. The rule that decides
+everything:
+
+> **The `out` key is the model's filename. A stage writes to `out`, and skips
+> itself if that file already exists (unless you pass `--force`).**
+
+So the two stages behave differently:
+
+| Stage | Starts from | What it does to the old model |
+|-------|-------------|-------------------------------|
+| **pretrain** (`pipeline train`) | random weights | trains a brand-new model; overwrites `out` if you keep the same name, leaves the old one alone if you change `out` |
+| **finetune** (`pipeline finetune`) | the pretrain checkpoint (`warm_start_from`) | *continues* from the existing model and adds the new instruction data on top; writes to its own `out`, so the pretrain checkpoint is untouched |
+
+**What you want → what to do:**
+
+| Goal | Action |
+|------|--------|
+| Keep the old model, make a new one | change `out` to a new filename |
+| Replace the old model | keep the same `out` (or pass `--force`) |
+| Add knowledge on top of the existing model | run **finetune** (warm-starts from it) |
+| Train a totally fresh model | run **pretrain** (starts from random) |
+
+**One honest caveat — "extending" is not a clean add.** Finetuning re-adjusts
+the weights toward the new data, which can also *partially overwrite* older
+behaviour (the "catastrophic forgetting" problem). For a small model, the
+clean way to *add* factual knowledge without disturbing the base model is the
+**memory brain** (`python -m brain memory learn ...`), which stores facts
+separately and is consulted on demand.
+
+## Train a simple chat model on a GPU
+
+The same commands and config work on a GPU — torch picks CUDA automatically.
+A GPU just lets you train a *bigger* model in the *same* wall-clock time. Here
+is the shortest path from zero to a chat model on a machine with a good GPU:
+
+```bash
+# 1. Install the CUDA build of torch (the CPU build works but wastes the GPU)
+pip install torch --index-url https://download.pytorch.org/whl/cu121
+
+# 2. Bump the model size in configs/pipeline.json — a GPU handles this easily:
+#      "pretrain": { "n-layer": 12, "n-head": 12, "n-embd": 768,
+#                    "block-size": 1024, "max-iters": 20000, ... }
+#    (that's ~130M params; a 24 GB card trains it in a few hours)
+
+# 3. Train both stages (pretrain → finetune):
+python -m brain pipeline run --config configs/pipeline.json
+
+# 4. Chat with it:
+python -m brain pipeline serve --checkpoint data/gpt_v2_ft.pt --port 8765
+```
+
+**How to size it to your card** (rough, for a 16-bit run):
+
+| GPU VRAM | Comfortable model | n-layer / n-head / n-embd |
+|----------|-------------------|---------------------------|
+| 8 GB | ~45M params | 8 / 8 / 600 |
+| 16 GB | ~130M params | 12 / 12 / 768 |
+| 24 GB | ~350M params | 24 / 16 / 1024 |
+| 40–80 GB | 1B+ params | 36 / 20 / 1280 |
+
+**Verify the GPU is actually being used** — the training log prints the device
+on startup (`model params: … device: cuda`). If it says `cpu`, torch didn't
+find CUDA: check `python -c "import torch; print(torch.cuda.is_available())"`.
+
+**Rules of thumb for a GPU run:**
+
+- **Bigger model needs more data and more iterations.** If you double
+  `n-layer`/`n-embd`, at least double `max-iters` and the corpus size, or you
+  overfit instead of getting smarter.
+- **Turn on the cheap upgrades** — `rope: true` and `n-kv-heads: 4` cost
+  nothing and help at longer context; `moe: true` adds capacity for ~the same
+  per-token compute (see Step 3 below).
+- **The trainer saves the best-validation checkpoint**, so a longer run is
+  safe: if it overfits, you keep the best snapshot, not the overfit end.
+
+## Switching between GPU and CPU
+
+You don't change any code to switch — the trainer asks torch which device is
+available and uses it. What you *do* control is **which torch build is
+installed** and **how big the model is**. The two are independent:
+
+| | CPU | GPU |
+|---|-----|-----|
+| **torch build** | `pip install torch` (CPU-only wheel) | `pip install torch --index-url https://download.pytorch.org/whl/cu121` (CUDA wheel) |
+| **model size** | small (~45M params, the default config) | big (bump `n-layer`/`n-embd` in `configs/pipeline.json`) |
+| **command** | identical | identical |
+
+**The command never changes** — `python -m brain pipeline run --config
+configs/pipeline.json` works on both. The trainer prints the device it picked
+on startup (`device: cuda` or `device: cpu`).
+
+### How to switch
+
+**CPU → GPU** (you got a card, or rented one):
+
+```bash
+# 1. Replace the CPU torch with the CUDA build
+pip uninstall torch -y
+pip install torch --index-url https://download.pytorch.org/whl/cu121
+
+# 2. Verify CUDA is visible
+python -c "import torch; print(torch.cuda.is_available())"   # must print True
+
+# 3. (Optional) bump the model size in configs/pipeline.json, then train
+python -m brain pipeline run --config configs/pipeline.json
+```
+
+**GPU → CPU** (you're back on a laptop, or the card is busy):
+
+```bash
+# 1. Replace the CUDA torch with the CPU build
+pip uninstall torch -y
+pip install torch
+
+# 2. Shrink the model back down in configs/pipeline.json, or the run will be
+#    very slow (a 130M model on CPU is ~10x slower than the default 45M)
+python -m brain pipeline run --config configs/pipeline.json
+```
+
+**Force one device** (rare — only when you have both and want to pick):
+
+```bash
+CUDA_VISIBLE_DEVICES="" python -m brain pipeline run --config configs/pipeline.json  # force CPU
+CUDA_VISIBLE_DEVICES=0 python -m brain pipeline run --config configs/pipeline.json   # force GPU 0
+```
+
+### The one thing that trips people up
+
+**A CUDA torch build with no GPU (or no driver) silently falls back to CPU.**
+The run still works, just slowly — so always check the startup line for
+`device: cuda` before a long run, or you'll wait hours thinking the GPU is
+working when it isn't. If it says `cpu` and you expected `cuda`:
+
+1. `python -c "import torch; print(torch.cuda.is_available())"` → `False` means
+   torch can't see the card.
+2. Check the driver: `nvidia-smi` (if that command is missing, the NVIDIA
+   driver isn't installed).
+3. Reinstall the CUDA wheel matching your driver's CUDA version (see
+   [pytorch.org](https://pytorch.org/get-started/locally/)).
+
 ## Multi-brain self-play — turn weak brains into training data
 
 `python -m brain selfplay A.pt B.pt --out data/selfplay.txt` makes two models
@@ -224,6 +367,466 @@ python -m brain loop status|halt|resume|history
 - The finetune stage merges the verified experience buffer automatically via
   the `experience` key in `configs/pipeline.json`.
 
+## Making the model smarter — step by step
+
+There is no single knob. A smarter MedaLM comes from stacking levers: more and
+better data, a bigger model, longer training, architecture upgrades, fine-tuning
+on verified answers, and the self-learning loop that keeps raising the bar. Each
+step below is verifiable: train, chat, compare val loss, repeat.
+
+### Step 0 — Baseline: what "smarter" looks like
+
+Run the pipeline once to get a baseline:
+
+```bash
+python -m brain pipeline run --config configs/pipeline.json
+python -m brain pipeline serve --checkpoint data/gpt_v2_ft.pt --port 8765
+```
+
+Chat with it. Note the validation loss from training logs (lower is better) and
+which questions it answers well vs. hallucinates on. Every later step is measured
+against this baseline by:
+
+- **Val loss** — lower means the model predicts the next token better.
+- **Conversation test** — ask the same 10 questions before and after; count correct answers.
+
+### Step 1 — More and better data
+
+The model cannot learn what it never sees. The corpus is the single biggest lever.
+
+```bash
+# 1a. Add more dialogue/instruction text:
+#     - pretrain corpus: data/dialog_v2.txt  (teaches conversation flow)
+#     - finetune corpus: data/alpaca_train.txt  (Q:\nA:\n instruction pairs, teaches answering)
+
+# 1b. Re-run pretrain and/or finetune:
+python -m brain pipeline train --config configs/pipeline.json    # stage 1 only
+python -m brain pipeline finetune --config configs/pipeline.json # stage 2 only
+```
+
+The tokenizer encodes the corpus once and caches it (`<data>.ids.npy`), so re-running
+with a bigger file skips re-encoding unless the file changed.
+
+The verified self-learning buffer (`data/experience.txt`) is merged into finetune
+automatically via the `experience` key in `configs/pipeline.json` — it grows every time
+you run `python -m brain selflearn step`.
+
+#### Where to find training data
+
+You don't have to write a corpus by hand — there are large, free, permissively
+licensed datasets built exactly for this. Two kinds matter, matching the two stages:
+
+**Pretrain (teaches language + conversation flow)** — plain text, any language:
+
+| Source | What it is | License | Notes |
+|--------|-----------|---------|-------|
+| [DailyDialog](https://aclanthology.org/I17-1099/) | ~13k everyday English dialogues | CC BY-NC-SA 4.0 | already used here (`data/dialog_v2.txt`) |
+| [Cornell Movie-Dialogs](https://www.cs.cornell.edu/~cristian/Cornell_Movie-Dialogs_Corpus.html) | ~220k movie conversation exchanges | free for research | good for dialogue flow |
+| [OpenWebText](https://skylion007.github.io/OpenWebTextCorpus/) | ~38 GB of web text (GPT-2's corpus) | open | the classic pretrain corpus |
+| [The Pile](https://pile.eleuther.ai/) | 825 GB of diverse text | per-subset | the modern standard |
+| [OSCAR](https://oscar-project.github.io/) | multilingual web text | CC | for non-English (e.g. Albanian, German) |
+| [Project Gutenberg](https://www.gutenberg.org/) | ~70k public-domain books | public domain | clean, high-quality prose |
+
+**Finetune (teaches answering, `Q:`/`A:` pairs)** — instruction data:
+
+| Source | What it is | License | Notes |
+|--------|-----------|---------|-------|
+| [Alpaca](https://github.com/tatsu-lab/stanford_alpaca) | 52k instruction-following examples | CC BY-NC 4.0 | already used here (`data/alpaca_train.txt`) |
+| [Dolly](https://huggingface.co/datasets/databricks/databricks-dolly-15k) | 15k human-written instructions | CC BY-SA 3.0 | commercially usable |
+| [OpenAssistant](https://huggingface.co/datasets/OpenAssistant/oasst1) | ~160k human conversations | Apache 2.0 | high quality, multilingual |
+| [UltraChat](https://huggingface.co/datasets/stingning/ultrachat) | 1.4M multi-turn dialogues | MIT | large-scale chat |
+
+#### How to train from a different source
+
+The pipeline reads its corpus from the `data` key in `configs/pipeline.json` —
+it is just a path to a text file. So "train on a new source" means: get the
+text into the right format, point `data` at it (or overwrite the existing
+file), and re-run the stage. There are two formats, one per stage.
+
+**Pretrain format** (what `data/dialog_v2.txt` looks like) — plain text, one
+utterance per line, a blank line between dialogues:
+
+```
+how now, cried Arthur. 'Then no one may pass this way without a fight?'
+That is so, answered the knight in a bold and haughty manner.
+I don't like that story.
+
+Hey, amigo, come chow with me.
+No thanks, Diz.
+```
+
+**Finetune format** (what `data/alpaca_train.txt` looks like) — `Q:`/`A:`
+blocks, a blank line between them:
+
+```
+Q: What is the capital of France?
+A: Paris.
+
+Q: Explain how a transformer works.
+A: A transformer uses self-attention to weigh each token against every other token.
+```
+
+**Worked example — pretrain on Project Gutenberg books:**
+
+```bash
+# 1. Download a few public-domain books (plain text)
+#    e.g. from https://www.gutenberg.org/ — save them as .txt files
+
+# 2. Concatenate them into one corpus, one sentence per line:
+#    (a tiny Python one-liner; adjust the glob to your files)
+python -c "import glob,re; \
+  txt='\n'.join(open(f,encoding='utf-8',errors='ignore').read() for f in glob.glob('books/*.txt')); \
+  lines=[re.sub(r'\s+',' ',l).strip() for l in txt.splitlines() if l.strip()]; \
+  open('data/my_books.txt','w',encoding='utf-8').write('\n\n'.join(lines))"
+
+# 3. Point the pretrain stage at the new file (edit configs/pipeline.json):
+#      "pretrain": { "data": "data/my_books.txt", "out": "data/gpt_books.pt", ... }
+
+# 4. Train it (new --out, so it won't skip):
+python -m brain pipeline train --config configs/pipeline.json
+```
+
+**Worked example — finetune on your own Q/A pairs:**
+
+```bash
+# 1. Write your instruction pairs in the Q:/A: format above, e.g. data/my_qa.txt
+
+# 2. Point the finetune stage at it (edit configs/pipeline.json):
+#      "finetune": { "data": "data/my_qa.txt", "out": "data/gpt_my_ft.pt", ... }
+
+# 3. Fine-tune (warm-starts from the pretrain checkpoint):
+python -m brain pipeline finetune --config configs/pipeline.json
+```
+
+**Two ways to bring in a new source — pick one:**
+
+1. **Overwrite the existing file** (`data/dialog_v2.txt` / `data/alpaca_train.txt`)
+   — simplest; the default config already points at it. The cached encoding
+   (`<data>.ids.npy`) is rebuilt automatically because the file changed.
+2. **Add a new file and edit the `data` key** — keeps the old corpus around and
+   lets you switch back by editing the config. Give the stage a new `out` too,
+   so the old checkpoint isn't overwritten.
+
+**Rules of thumb:**
+
+- **Match the license to your use.** CC BY-NC is fine for learning, not for a
+  commercial product — Dolly and OpenAssistant are the safe commercial picks.
+- **More diverse beats more of the same.** 100 MB of varied text teaches more
+  than 1 GB of one domain.
+- **Clean it.** Strip HTML, deduplicate, drop very short lines — noisy data
+  teaches noise.
+- **Keep a validation split** so you can still measure honest generalization
+  (the pipeline already does this).
+- **One utterance per line, blank line between turns.** The tokenizer and
+  trainer don't care about the blank lines, but they keep dialogues from
+  bleeding into each other, which is what teaches turn-taking.
+
+#### Train on a specific topic (coding, medicine, law, …)
+
+"Train on coding" (or any other topic) is **not a special mode** — there is no
+`--topic coding` flag. A topic model is the *same two stages*, pointed at
+topic-shaped data. The topic lives entirely in the data, never in the code.
+The recipe is always the same three moves:
+
+1. **Pretrain** on a big pile of text *about that topic* → the model learns the
+   topic's vocabulary, style and facts.
+2. **Finetune** on `Q:`/`A:` pairs *about that topic* → the model learns to
+   *answer questions* about it.
+3. **Evaluate** on questions it never saw → that's how you know it actually
+   learned, instead of memorising.
+
+The only thing that changes from topic to topic is **what text you feed in**.
+Here is the recipe applied to coding, then the same recipe for any other topic.
+
+**Stage 1 — pretrain on the topic's text.** Point the pretrain `data` key at a
+corpus of the topic's text. For code, that's source files (the BPE tokenizer
+handles raw code fine):
+
+```bash
+# 1. Gather source files (your own repos, or public ones) and dump them to one file:
+#    (a tiny Python one-liner; adjust the glob to your language)
+python -c "import glob; \
+  txt='\n\n'.join(open(f,encoding='utf-8',errors='ignore').read() for f in glob.glob('code/**/*.py')); \
+  open('data/my_code.txt','w',encoding='utf-8').write(txt)"
+
+# 2. Point pretrain at it (edit configs/pipeline.json):
+#      "pretrain": { "data": "data/my_code.txt", "out": "data/gpt_code.pt", ... }
+
+# 3. Pretrain:
+python -m brain pipeline train --config configs/pipeline.json
+```
+
+**Stage 2 — finetune on the topic's Q/A.** Write `Q:`/`A:` pairs where the
+question is a task in the topic and the answer is the solution or explanation:
+
+```
+Q: Write a Python function that reverses a string.
+A: def reverse(s):
+    return s[::-1]
+
+Q: What does a Python list comprehension do?
+A: It builds a new list by applying an expression to each item of an iterable,
+   optionally filtering: [x*2 for x in xs if x > 0].
+```
+
+```bash
+# 1. Write your pairs to data/code_qa.txt (format above)
+
+# 2. Point finetune at it (edit configs/pipeline.json):
+#      "finetune": { "data": "data/code_qa.txt", "out": "data/gpt_code_ft.pt", ... }
+
+# 3. Fine-tune (warm-starts from the code-pretrained checkpoint):
+python -m brain pipeline finetune --config configs/pipeline.json
+```
+
+**The same recipe for any other topic** — swap the text, keep the steps:
+
+| Topic | Pretrain corpus (Stage 1) | Finetune Q/A (Stage 2) |
+|-------|---------------------------|------------------------|
+| **Coding** | source code (repos, The Stack) | "write a function that…" → code |
+| **Medicine** | papers, textbooks, clinical notes | "what are the symptoms of…" → answer |
+| **Law** | statutes, case law, contracts | "what does this clause mean…" → answer |
+| **Finance** | reports, filings, market commentary | "explain a P/E ratio…" → answer |
+| **Your field** | anything you have in bulk | the questions people actually ask |
+
+**Where to get topic data (free, permissively licensed):**
+
+| Source | What it is | License | Notes |
+|--------|-----------|---------|-------|
+| [The Stack](https://huggingface.co/datasets/bigcode/the-stack) | 6 TB of permissively-licensed source code | per-file | the standard code pretrain corpus |
+| [CodeParrot](https://huggingface.co/datasets/codeparrot/codeparrot-clean) | ~50 GB cleaned Python | Apache 2.0 | smaller, easier to start with |
+| [CodeAlpaca](https://huggingface.co/datasets/sahil2801/CodeAlpaca-20k) | 20k code instruction pairs | Apache 2.0 | drop-in finetune data |
+| [HumanEval](https://github.com/openai/human-eval) | 164 coding problems + tests | MIT | for *evaluating*, not training |
+| [Hugging Face datasets](https://huggingface.co/datasets) | thousands of topic datasets | per-dataset | search your topic; check the license |
+| Your own files | documents, notes, code you already have | yours | zero license risk, most relevant |
+
+**Rules of thumb for a topic model:**
+
+- **Pretrain first, finetune second.** Finetuning alone on a few hundred Q/A
+  pairs teaches the *format*, not the *language* — the model needs the topic
+  pretrain to actually know the vocabulary and facts.
+- **The topic is the corpus.** A coding model wants code, not prose; a medical
+  model wants papers and notes. Feed it the text of the field you want it to
+  know.
+- **Keep the base model's general ability.** If you only feed one topic, the
+  model forgets how to chat about anything else. Either mix in some general
+  text, or finetune on top of the general `data/gpt_v2.pt` instead of a
+  topic-only pretrain.
+- **Evaluate with held-out questions** — a topic model is "smarter" only if it
+  answers questions it never saw in training, not ones it memorised.
+- **The self-learning loop already verifies code** by executing asserts
+  (`python -m brain selflearn step`), so a coding model can improve itself on
+  problems with test cases.
+
+### Step 2 — Bigger model (layers, width, context)
+
+**How many parameters?** The number of parameters is set by three config keys —
+`n-layer` (depth), `n-head` (attention heads) and `n-embd` (width). You don't type
+a parameter count; you set these three and the model size follows. The training
+log prints the exact count on startup (`model params: …`), and you can check any
+config without training:
+
+```bash
+python -c "import torch; from brain.model.gpt_model import GPT, GPTConfig; \
+print(GPT(GPTConfig(n_layer=8, n_head=8, n_embd=600, vocab_size=8192, block_size=512)).num_params())"
+```
+
+**How many do you need?** It depends on how much data you have and what you want
+the model to do. The honest rule: **a model is only as good as the data it was
+trained on — more parameters without more data just overfits.** Here is the
+practical scale (measured with this exact code, vocab 8192):
+
+| Params | n-layer / n-head / n-embd | What it's good for | Data you need |
+|--------|---------------------------|--------------------|---------------|
+| **~45M** | 8 / 8 / 600 | the default; a small chat model, runs on CPU | ~10–100 MB |
+| **~100M** | 12 / 12 / 768 | noticeably better reasoning, needs a GPU | ~100 MB–1 GB |
+| **~320M** | 24 / 16 / 1024 | solid topic model (coding, medicine) | ~1–10 GB |
+| **~730M** | 36 / 20 / 1280 | strong single-topic assistant | ~10+ GB |
+
+**Start small, then scale.** Train the 45M default first to learn the pipeline
+and get a baseline. Only go bigger once you have the data to feed it — a 320M
+model on 10 MB of text will memorise the corpus and still be useless on new
+questions.
+
+Edit `configs/pipeline.json` under `pretrain` (and `finetune` if you want to keep growing):
+
+| Key | What it does | Try |
+|-----|--------------|-----|
+| `n-layer` | Transformer blocks — deeper = more reasoning steps | 8 → 12 → 16 |
+| `n-head` | Attention heads per block | 8 → 12 → 16 |
+| `n-embd` | Residual-stream width — more parameters | 600 → 768 → 1024 |
+| `block-size` | Max context length (tokens) | 512 → 1024 → 2048 |
+
+Example: a ~100M-param config block:
+
+```json
+{
+  "pretrain": {
+    "n-layer": 12,
+    "n-head": 12,
+    "n-embd": 768,
+    "block-size": 1024,
+    "max-iters": 20000,
+    ...
+  }
+}
+```
+
+Then re-run with `--force`:
+
+```bash
+python -m brain pipeline run --config configs/pipeline.json --force
+```
+
+**Rule of thumb:** bigger models need more data and more iterations. If you double
+`n-layer` / `n-embd`, at least double `max-iters` and the corpus size, or you'll
+overfit instead of getting smarter.
+
+### Step 3 — Architecture upgrades (all opt-in, default off)
+
+These live in `train_gpt.py` and `configs/pipeline.json`. Each checkpoint stores its
+config, so old models keep working when you turn an upgrade on.
+
+| Upgrade | Config key | What it does | When it helps |
+|---------|-----------|--------------|---------------|
+| **RoPE** | `rope: true` | Rotary position embeddings instead of a learned table | Longer context, better per-step learning |
+| **GQA / MQA** | `n-kv-heads: N` | Shared K/V heads across groups of query heads | Less memory/compute per token, little quality loss |
+| **MoE** | `moe: true` + `n-expert` + `n-expert-used` | Mixture-of-experts MLPs (top-k router) | More capacity for ~same per-token compute; big CPU win |
+
+Example config block:
+
+```json
+{
+  "pretrain": {
+    "rope": true,
+    "n-kv-heads": 4,
+    "moe": true,
+    "n-expert": 8,
+    "n-expert-used": 2,
+    "n-layer": 12,
+    "n-head": 12,
+    "n-embd": 768,
+    ...
+  }
+}
+```
+
+Then:
+
+```bash
+python -m brain pipeline run --config configs/pipeline.json --force
+```
+
+### Step 4 — Train longer
+
+More iterations = lower val loss, up to the point of overfitting. The trainer saves
+the **best-validation checkpoint** by default (not the final one), so longer runs are
+safe: if it overfits, you keep the best snapshot.
+
+In `configs/pipeline.json`:
+- `max-iters` (pretrain) — default 6000; try 15000–30000 for a bigger model
+- `steps` (finetune) — steps after warm start; try 1000–3000
+- `eval-interval` — how often val loss is measured (default 500)
+- `ckpt-every` — snapshot interval (default 500)
+
+```bash
+python -m brain pipeline run --config configs/pipeline.json --force
+```
+
+Watch val loss: if it keeps dropping, keep training. If it plateaus or rises, stop —
+you've hit the data/model ceiling for this run.
+
+### Step 5 — Fine-tune on verified answers
+
+Stage 2 (`finetune`) warm-starts from the pretrained checkpoint (`warm_start_from`) and
+trains on `Q:`/`A:` instruction data plus the self-learned experience buffer. This is
+what turns a rambling dialogue model into an answering assistant.
+
+```bash
+python -m brain pipeline finetune --config configs/pipeline.json --force
+```
+
+To add your own instruction pairs, append `Q:`/`A:` blocks to `data/alpaca_train.txt`
+and re-run finetune. Stage 1 is skipped automatically because its checkpoint already
+exists.
+
+### Step 6 — The self-learning loop (the model teaches itself)
+
+The loop generates answers, verifies them against an oracle (memory brain for facts,
+executed asserts for code, 2+ distinct outlets for news), harvests only the verified
+ones into `data/experience.txt`, and retrains on them — gated so it never retrains on
+a regression.
+
+```bash
+# one cycle
+python -m brain selflearn step
+
+# many cycles, gated by eval trend
+python -m brain loop run
+python -m brain loop status|halt|resume|history
+```
+
+Each cycle appends dated, attributed Q/A to `data/experience.txt`. The next finetune
+stage merges it automatically (`experience` key in `configs/pipeline.json`). Run this
+nightly and watch `loop history` — when val loss stops dropping, the loop blocks
+further retrains.
+
+### Step 7 — Memory brain for factual knowledge
+
+A separate small brain holds facts and is consulted when the main brain's reply is
+low-confidence:
+
+```bash
+# build the memory brain on a knowledge corpus + index its lines as facts
+python -m brain memory build data/notes.txt --out data/memory_wiki.pt --tok data/gpt_v2_tok.json
+
+# add facts continuously
+python -m brain memory learn data/memory_wiki.pt "Paris is the capital of France."
+python -m brain memory train data/memory_wiki.pt --epochs 1
+
+# chat with memory consult on low-confidence replies
+python -m brain chat data/gpt_v2_ft.pt --memory data/memory_wiki.pt --conf 0.45
+```
+
+The memory answers what it actually holds (BM25 lexical recall), which keeps factual
+answers grounded instead of hallucinated.
+
+### Step 8 — Measure: did it actually get smarter?
+
+After any change, compare against baseline:
+
+1. Check val loss from training logs — lower is better.
+2. Serve and chat with the same 10 questions pre/post:
+   ```bash
+   python -m brain pipeline serve --checkpoint data/gpt_v2_ft.pt --port 8765
+   ```
+3. Run the test suite to catch regressions:
+   ```bash
+   python -m pytest
+   ```
+
+If val loss drops and conversation quality improves, keep the change. If not, revert
+the config and try a different lever.
+
+### Example progression (CPU laptop)
+
+| Stage | n-layer | n-head | n-embd | block-size | max-iters | Params | Val loss |
+|-------|---------|--------|--------|------------|-----------|--------|----------|
+| Baseline | 8 | 8 | 600 | 512 | 6000 | ~45M | ~2.27 |
+| Bigger | 12 | 12 | 768 | 1024 | 15000 | ~130M | lower |
+| + RoPE + GQA | 12 | 12 | 768 | 1024 | 20000 | ~130M | lower still |
+| + MoE (8 experts, top-2) | 12 | 12 | 768 | 1024 | 20000 | ~130M+ | lower per compute |
+
+### Quick reference: one-liner to make it smarter
+
+```bash
+# edit configs/pipeline.json (bigger model + upgrades), then:
+python -m brain pipeline run --config configs/pipeline.json --force
+python -m brain selflearn step            # harvest verified answers
+python -m brain pipeline finetune --config configs/pipeline.json --force  # re-finetune on experience
+python -m brain pipeline serve --checkpoint data/gpt_v2_ft.pt --port 8765
+```
+
 ## Where this is heading
 
 1. Next-character prediction ✅
@@ -234,3 +837,22 @@ python -m brain loop status|halt|resume|history
 6. External source: cross-verified news feeds the loop ✅
 7. Next: GPU scale-up (bf16/DDP/streaming data), trained evals, and RL
    (DPO/PPO) on top of the verified experience buffer
+
+## A note on audio and video
+
+This project is **text-only on purpose** — but the transformer at its heart is
+the same one that powers audio and video models. The only difference is the
+*tokenizer*: text uses byte-pair encoding (`tokenizer_bpe.py`), while audio and
+video use a **VQ-VAE** — a learned compressor that turns sound waves or image
+frames into discrete codes. Once something is a sequence of codes, the
+predict-the-next-token transformer (`gpt_model.py`) and the training loop
+(`train_gpt.py`) are identical.
+
+So the honest boundary is: **the transformer and training loop would carry
+over unchanged; the tokenizer and the data pipeline would not.** Training on
+video would need a VQ-VAE (a whole separate model, trained first) and a frame
+loader — plus orders of magnitude more compute and data than a laptop can
+provide (one second of video is tens of thousands of tokens, versus ~500 for a
+page of text). That's why this repo stays text-only: it's a complete, honest,
+runnable model, and the "same transformer, different tokenizer" idea is
+explained here rather than half-built.

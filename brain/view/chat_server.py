@@ -619,8 +619,16 @@ DOC_PAGE = r"""<!doctype html>
   .logo { font-size: 1.3rem; font-weight: 750; letter-spacing: -.02em; }
   .logo span { background: linear-gradient(120deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .head-actions { margin-left: auto; display: flex; gap: .6rem; align-items: center; }
-  .langbtn { color: var(--muted); text-decoration: none; font-size: .85rem; border: 1px solid var(--line); padding: .3rem .7rem; border-radius: .65rem; cursor: pointer; background: transparent; font-family: inherit; }
+  .langbtn { color: var(--muted); text-decoration: none; font-size: .85rem; border: 1px solid var(--line); padding: .3rem .7rem; border-radius: .65rem; cursor: pointer; background: transparent; font-family: inherit; display: inline-flex; align-items: center; gap: .3rem; }
   .langbtn:hover { color: var(--accent); border-color: var(--accent); }
+  .langsel { position: relative; }
+  .flag { font-size: 1.05rem; line-height: 1; }
+  .chev { font-size: .6rem; color: var(--muted); transition: transform .15s; }
+  .langsel.open .chev { transform: rotate(180deg); }
+  .langmenu { position: absolute; top: calc(100% + .35rem); right: 0; min-width: 9.5rem; background: var(--panel); border: 1px solid var(--line); border-radius: .7rem; box-shadow: var(--shadow); padding: .3rem; z-index: 20; }
+  .langopt { display: flex; align-items: center; gap: .55rem; width: 100%; background: transparent; border: none; color: var(--ink); font: inherit; font-size: .86rem; padding: .45rem .6rem; border-radius: .5rem; cursor: pointer; text-align: left; }
+  .langopt:hover { background: rgba(79,70,229,.12); color: var(--accent); }
+  .langopt.active { color: var(--accent); font-weight: 600; }
   .back { color: var(--muted); text-decoration: none; font-size: .85rem; }
   .back:hover { color: var(--accent); text-decoration: underline; }
   h1 { font-size: 1.9rem; margin: 0 0 .4rem; line-height: 1.25; }
@@ -655,7 +663,14 @@ DOC_PAGE = r"""<!doctype html>
   <header>
     <div class="logo">Meda<span>LM</span></div>
     <div class="head-actions">
-      <button class="langbtn" id="lang" onclick="setLang(curLang() === 'en' ? 'sq' : 'en')" data-i18n-title="switch_lang">SQ</button>
+      <div class="langsel" id="langsel" data-i18n-title="switch_lang">
+        <button class="langbtn" id="langbtn" onclick="toggleLangMenu(event)" aria-haspopup="listbox" aria-expanded="false"><span class="flag" id="langflag">&#127468;&#127463;</span><span class="chev">&#9662;</span></button>
+        <div class="langmenu" id="langmenu" role="listbox" hidden>
+          <button class="langopt" data-lang="en" onclick="pickLang('en')"><span class="flag">&#127468;&#127463;</span><span>English</span></button>
+          <button class="langopt" data-lang="sq" onclick="pickLang('sq')"><span class="flag">&#127462;&#127473;</span><span>Shqip</span></button>
+          <button class="langopt" data-lang="de" onclick="pickLang('de')"><span class="flag">&#127465;&#127466;</span><span>Deutsch</span></button>
+        </div>
+      </div>
       <a class="back" href="/" data-i18n="back">&#8592; back to chat</a>
     </div>
   </header>
@@ -910,6 +925,43 @@ const I18N = {
     files_ul: "<li><code>configs/pipeline.json</code> — cilësimet e stërvitjes (madhësia e modelit, përmirësimet, iteracionet)</li><li><code>data/dialog_v2.txt</code> — teksti i dialogëve nga i cili mëson modeli</li><li><code>data/alpaca_train.txt</code> — çiftet pyetje/përgjigje për fine-tune</li><li><code>data/gpt_v2.pt</code> — pikë-kontrolli i modelit të pretrainuar</li><li><code>data/gpt_v2_ft.pt</code> — modeli i bisedës pas fine-tune (ai me të cilin flet)</li><li><code>brain/train/train_gpt.py</code> — skripti i stërvitjes</li><li><code>brain/view/chat_server.py</code> — faqja e bisedës që po përdor tani</li>",
     footer: "MedaLM — një tru gjuhësor i stërvitur në këtë kompjuter. <br>Keni pyetje? Hap një issue në GitHub ose pyet në chat.",
     back: "← kthehu te chat", switch_lang: "ndërro gjuhën"
+  },
+  de: {
+    title: "MedaLM — so trainierst du dein Sprachgehirn",
+    h1: "So trainierst du dein Sprachgehirn",
+    subtitle: "Eine Schritt-für-Schritt-Anleitung für Studierende — keine Vorkenntnisse nötig.",
+    what_h2: "Was ist MedaLM?",
+    what_body: "<p>MedaLM ist ein kleines Sprachmodell (ein „Gehirn\"), das du auf deinem eigenen Computer trainierst. Es liest Text, lernt aus Beispielen und schreibt dann Antworten auf deine Fragen — alles offline, ohne Internet.</p><p>Das Modell, das wir hier trainieren, basiert auf <strong>GPT-2</strong>, derselben Architektur, die hinter vielen modernen KI-Assistenten steckt. Es ist klein genug, um auf der CPU eines Laptops trainiert zu werden.</p>",
+    need_h2: "Was du brauchst",
+    need_ul: "<li>Python 3.8 oder neuer installiert</li><li>pip (kommt mit Python)</li><li>Etwa 2–4 GB freier Speicherplatz</li><li>Geduld — das Training dauert je nach Computer Minuten bis Stunden</li>",
+    need_note: "<strong>Keine GPU nötig.</strong> Alles läuft auf der CPU. Wenn du eine NVIDIA-GPU mit CUDA hast, nutzt PyTorch sie automatisch und trainiert schneller.",
+    step1_h2: "Schritt 1 — Code holen",
+    step1_body: "<p>Lade das Projekt herunter und wechsle in seinen Ordner:</p><pre><code>git clone https://github.com/MEDA-KS/medalm.git\ncd medalm</code></pre><p>Installiere die Abhängigkeiten:</p><pre><code>pip install -r requirements.txt</code></pre><p>Das installiert <code>numpy</code> und <code>torch</code> (PyTorch).</p>",
+    step2_h2: "Schritt 2 — Installation prüfen",
+    step2_body: "<p>Führe die Tests aus, um sicherzugehen, dass alles funktioniert:</p><pre><code>python -m pytest</code></pre><p>Du solltest sehen, dass die Tests bestehen (etwa 72 Tests). Wenn etwas fehlschlägt, sag uns Bescheid — überspringe diesen Schritt nicht.</p>",
+    step3_h2: "Schritt 3 — Modell trainieren",
+    step3_body: "<p>Das Training läuft in zwei Phasen, alles aus einer Konfigurationsdatei:</p><table><tr><th>Phase</th><th>Was sie tut</th><th>Ergebnis</th></tr><tr><td><strong>Pretrain</strong></td><td>Bringt dem Modell bei, wie Gespräche fließen, indem es Dialogtext liest</td><td><code>data/gpt_v2.pt</code></td></tr><tr><td><strong>Fine-tune</strong></td><td>Bringt dem Modell bei, Fragen zu beantworten (das <code>Q:</code> / <code>A:</code>-Format)</td><td><code>data/gpt_v2_ft.pt</code></td></tr></table><p>Führe beide Phasen auf einmal aus:</p><pre><code>python -m brain pipeline run --config configs/pipeline.json</code></pre><div class=\"warn\"><strong>Hinweis:</strong> Das Pretraining dauert auf einer Laptop-CPU Stunden. Du siehst die Verlustwerte sinken — das ist gut. Du kannst mit <kbd>Ctrl+C</kbd> sicher stoppen; der nächste Lauf macht dort weiter, wo er aufgehört hat.</div>",
+    step4_h2: "Schritt 4 — Mit dem Modell chatten",
+    step4_body: "<p>Starte den Chat-Server:</p><pre><code>python -m brain pipeline serve --checkpoint data/gpt_v2_ft.pt --port 8765</code></pre><p>Öffne <a href='http://127.0.0.1:8765'>http://127.0.0.1:8765</a> in deinem Browser und stelle Fragen.</p><div class=\"ok\"><strong>Es lebt!</strong> Dein Modell schreibt jede Antwort selbst — nichts wird aus dem Internet kopiert.</div>",
+    step5_h2: "Schritt 5 — Schlauer machen (optional)",
+    step5_body: "<p>Das Basismodell oben funktioniert bereits. Um es schlauer zu machen, dreh diese Hebel hoch:</p><ul><li><strong>Mehr Daten:</strong> füge mehr Dialog-/Anweisungstext zu <code>data/dialog_v2.txt</code> oder <code>data/alpaca_train.txt</code> hinzu</li><li><strong>Größeres Modell:</strong> erhöhe <code>n-layer</code>, <code>n-head</code>, <code>n-embd</code> in <code>configs/pipeline.json</code></li><li><strong>Längeres Training:</strong> erhöhe <code>max-iters</code> (Pretrain) oder <code>steps</code> (Fine-tune)</li><li><strong>Architektur-Upgrades:</strong> aktiviere <code>rope</code>, <code>n-kv-heads</code> oder <code>moe</code> in der Konfiguration</li><li><strong>Selbstlern-Schleife:</strong> führe <code>python -m brain selflearn step</code> aus, damit das Modell aus seinen eigenen verifizierten Antworten lernt</li></ul><p><a class=\"btn btn-outline\" href=\"#\">Lies den vollständigen Abschnitt „Making the model smarter\" in README.md</a></p>",
+    code_h2: "Wie das Modell funktioniert — eine Code-Tour",
+    code_intro: "Das Modell ist eine einzige Datei, <code>brain/model/gpt_model.py</code>. Hier sind die drei wichtigsten Teile, mit Kommentaren, die erklären, was jede Funktion und Zeile tut.",
+    code1_h3: "1) Die Konfiguration — die Baupläne des Modells",
+    code1_path: "Datei: <code>brain/model/gpt_model.py</code>",
+    code1_body: "<p>Jede Einstellung, die ändert, wie groß oder schlau das Modell ist, lebt an einem Ort:</p><pre><code># GPTConfig — die Baupläne des Modells (brain/model/gpt_model.py)\nclass GPTConfig:\n    vocab_size: int = 4096   # wie viele verschiedene „Wörter\" es kennt\n    block_size: int = 256    # max. Tokens, die es auf einmal zurückblicken kann\n    n_layer: int = 4         # Anzahl der Transformer-Blöcke (Tiefe)\n    n_head: int = 8          # Aufmerksamkeitsköpfe pro Block\n    n_embd: int = 256        # Breite des „Denk\"-Vektors</code></pre><p>Dreh diese hoch und das Modell wird größer (und langsamer zu trainieren). <code>block_size</code> ist das Gedächtnis: wie weit es in einem Zug zurücklesen kann.</p>",
+    code2_h3: "2) Der Forward-Pass — wo es „denkt\"",
+    code2_path: "Datei: <code>brain/model/gpt_model.py</code> — die Methode <code>GPT.forward</code>",
+    code2_body: "<p>Diese Funktion verwandelt Eingabe-Tokens in Vorhersagen. Sie läuft jedes Mal, wenn das Modell Text liest — beim Training <em>und</em> wenn du chattest.</p><pre><code>def forward(self, idx, targets=None):\n    # idx: (B, T) — ein Batch aus B Sequenzen, jede T Tokens lang.\n    B, T = idx.shape\n    # 1. Schlage die gelernte Vektortabelle jedes Tokens nach.\n    tok = self.token_embedding(idx)          # (B, T, n_embd)\n    # 2. Füge die Position hinzu, damit das Modell weiß, welches Wort wo ist.\n    pos = torch.arange(0, T).unsqueeze(0)\n    x = tok + self.position_embedding(pos)\n    # 3. Laufe durch jeden Transformer-Block (Aufmerksamkeit + MLP).\n    for block in self.blocks:\n        x = block(x)\n    # 4. Normalisiere, dann projiziere auf einen Score über jedes bekannte Wort.\n    x = self.ln_f(x)\n    logits = self.lm_head(x)                 # (B, T, vocab_size)\n    # 5. Wenn wir die richtige Antwort kennen (Training), miss, wie falsch wir lagen.\n    if targets is not None:\n        loss = F.cross_entropy(logits.view(-1, logits.size(-1)),\n                               targets.view(-1))\n        return logits, loss\n    return logits, None</code></pre><p>Der <code>loss</code> ist die Zahl, die das Training senkt — wenn sie fällt, werden die Schätzungen des Modells besser.</p>",
+    code3_h3: "3) generate — wie es eine Antwort schreibt",
+    code3_path: "Datei: <code>brain/model/gpt_model.py</code> — die Methode <code>GPT.generate</code>",
+    code3_body: "<p>Chatten ist eine Schleife: sag das nächste Token voraus, füge es hinzu, wiederhole. Das ist das ganze Geheimnis hinter „es schreibt jedes Wort selbst\".</p><pre><code>@torch.no_grad()                     # wir sagen voraus, trainieren nicht\ndef generate(self, idx, max_new_tokens, temperature=0.8, top_k=None):\n    # idx: der Prompt als Liste von Token-IDs.\n    for _ in range(max_new_tokens):         # ein neues Token pro Schritt\n        # Füttere nur die letzten block_size Tokens (das Fenster, das es sieht).\n        idx_cond = idx[-self.cfg.block_size:]\n        logits, _ = self(idx_cond)          # Scores für das nächste Token\n        logits = logits[:, -1, :]           # uns interessiert nur „jetzt\"\n        # Teile durch temperature: niedrig = vorsichtig, hoch = wild/kreativ.\n        logits = logits / max(temperature, 1e-8)\n        if top_k is not None:\n            # Behalte nur die top-k Kandidaten, lösche den Rest.\n            v, _ = torch.topk(logits, min(top_k, logits.size(-1)))\n            logits[logits < v[:, [-1]]] = float(\"-inf\")\n        probs = torch.softmax(logits, dim=-1)   # Scores -> Wahrscheinlichkeiten\n        next_id = torch.multinomial(probs, 1)   # ziehe ein Token als Stichprobe\n        idx = torch.cat((idx, next_id), dim=1)  # hänge an und wiederhole\n    return idx[0].tolist()</code></pre><p><code>temperature</code> steuert, wie riskant das Modell ist (niedrig = langweilig aber vernünftig, hoch = kreativ aber abschweifend). <code>top_k</code> behält nur die besten paar Auswahlmöglichkeiten.</p>",
+    cmds_h2: "Wichtige Befehle — Kurzreferenz",
+    cmds_table: "<table><tr><th>Was du tun willst</th><th>Befehl</th></tr><tr><td>Alles trainieren (Pretrain + Fine-tune)</td><td><code>python -m brain pipeline run --config configs/pipeline.json</code></td></tr><tr><td>Nur Pretrain</td><td><code>python -m brain pipeline train --config configs/pipeline.json</code></td></tr><tr><td>Nur Fine-tune</td><td><code>python -m brain pipeline finetune --config configs/pipeline.json</code></td></tr><tr><td>Chat-Server starten</td><td><code>python -m brain pipeline serve --checkpoint data/gpt_v2_ft.pt --port 8765</code></td></tr><tr><td>Tests ausführen</td><td><code>python -m pytest</code></td></tr><tr><td>Selbstlern-Schritt</td><td><code>python -m brain selflearn step</code></td></tr></table>",
+    files_h2: "Wo die Dateien liegen",
+    files_ul: "<li><code>configs/pipeline.json</code> — Trainingseinstellungen (Modellgröße, Upgrades, Iterationen)</li><li><code>data/dialog_v2.txt</code> — der Dialogtext, aus dem das Modell lernt</li><li><code>data/alpaca_train.txt</code> — Frage/Antwort-Paare für das Fine-Tuning</li><li><code>data/gpt_v2.pt</code> — der vortrainierte Modell-Checkpoint</li><li><code>data/gpt_v2_ft.pt</code> — das feingetunte Chat-Modell (das, mit dem du sprichst)</li><li><code>brain/train/train_gpt.py</code> — das Trainingsskript</li><li><code>brain/view/chat_server.py</code> — die Chat-Seite, die du gerade nutzt</li>",
+    footer: "MedaLM — ein auf diesem Computer trainiertes Sprachgehirn. <br>Fragen? Öffne ein Issue auf GitHub oder frag im Chat.",
+    back: "← zurück zum Chat", switch_lang: "Sprache wechseln"
   }
 };
 const LANG_KEY = 'medalm-lang';
@@ -919,8 +971,32 @@ function applyLang(l) {
   document.querySelectorAll('[data-i18n]').forEach(e => { const k = e.getAttribute('data-i18n'); if (k in I18N[l]) e.textContent = I18N[l][k]; });
   document.querySelectorAll('[data-i18n-html]').forEach(e => { const k = e.getAttribute('data-i18n-html'); if (k in I18N[l]) e.innerHTML = I18N[l][k]; });
   document.querySelectorAll('[data-i18n-title]').forEach(e => { const k = e.getAttribute('data-i18n-title'); if (k in I18N[l]) e.title = I18N[l][k]; });
-  const lb = document.getElementById('lang'); if (lb) lb.textContent = l === 'en' ? 'SQ' : 'EN';
+  const FLAGS = { en: '\u{1F1EC}\u{1F1E7}', sq: '\u{1F1E6}\u{1F1F1}', de: '\u{1F1E9}\u{1F1EA}' };
+  const lf = document.getElementById('langflag'); if (lf) lf.textContent = FLAGS[l] || FLAGS.en;
+  document.querySelectorAll('.langopt').forEach(o => o.classList.toggle('active', o.getAttribute('data-lang') === l));
 }
+function toggleLangMenu(e) {
+  e.stopPropagation();
+  const sel = document.getElementById('langsel'), menu = document.getElementById('langmenu');
+  const open = !menu.hidden;
+  menu.hidden = open;
+  sel.classList.toggle('open', !open);
+  document.getElementById('langbtn').setAttribute('aria-expanded', String(!open));
+}
+function pickLang(l) {
+  document.getElementById('langmenu').hidden = true;
+  document.getElementById('langsel').classList.remove('open');
+  document.getElementById('langbtn').setAttribute('aria-expanded', 'false');
+  setLang(l);
+}
+document.addEventListener('click', e => {
+  const sel = document.getElementById('langsel');
+  if (sel && !sel.contains(e.target)) {
+    document.getElementById('langmenu').hidden = true;
+    sel.classList.remove('open');
+    document.getElementById('langbtn').setAttribute('aria-expanded', 'false');
+  }
+});
 function setLang(l) { localStorage.setItem(LANG_KEY, l); applyLang(l); }
 applyLang(curLang());
 </script></body></html>

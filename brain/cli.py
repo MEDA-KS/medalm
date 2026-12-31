@@ -5,6 +5,7 @@
     python -m brain demo                        watch LanguageBrain learn a book
     python -m brain selfplay A.pt B.pt [--out F]  two brains talk -> training data
     python -m brain memory build|learn|recall|train|dump|info   the memory brain
+    python -m brain rag index|ask|chat          retrieval-augmented generation
 
 The one place to build, train and chat. Plain defaults are tuned for this
 laptop (CPU); pass the same flags to scale up on a GPU later.
@@ -59,6 +60,11 @@ def _cmd_news(argv):
     return run(argv)
 
 
+def _cmd_rag(argv):
+    from brain.view.rag_chat import main as run
+    return run(argv)
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help"):
@@ -84,6 +90,8 @@ def main(argv=None):
         return _cmd_loop(rest)
     if cmd == "news":
         return _cmd_news(rest)
+    if cmd == "rag":
+        return _cmd_rag(rest)
     print(f"unknown command: {cmd}\n{__doc__}", file=sys.stderr)
     return 2
 
